@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>🌾 Farmer AI Assistant</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #f0f5f0;
+      display: flex;
+      justify-content: center;
+      padding: 30px 0;
+    }
+    #chat-container {
+      width: 90%;
+      max-width: 700px;
+      display: flex;
+      flex-direction: column;
+    }
+    h1 {
+      color: #2e7d32;
+      text-align: center;
+      margin-bottom: 20px;
+      font-size: 28px;
+      font-weight: bold;
+    }
+    #messages {
+      background: white;
+      border-radius: 12px;
+      padding: 20px;
+      min-height: 200px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+      display: flex;
+      flex-direction: column;
+      gap: 15px;
+      overflow-y: auto;
+      max-height: 500px;
+    }
+    .message {
+      padding: 12px 16px;
+      border-radius: 12px;
+      max-width: 80%;
+      line-height: 1.6;
+      font-size: 16px;
+      white-space: pre-wrap;
+    }
+    .ai {
+      background-color: #e8f5e9;
+      align-self: flex-start;
+      border-left: 4px solid #2e7d32;
+    }
+    .user {
+      background-color: #c8e6c9;
+      align-self: flex-end;
+      border-right: 4px solid #388e3c;
+    }
+    #input-area {
+      display: none;
+      margin-top: 15px;
+      display: flex;
+      gap: 10px;
+    }
+    textarea {
+      flex: 1;
+      padding: 12px;
+      font-size: 16px;
+      border-radius: 8px;
+      border: 1px solid #a5d6a7;
+      resize: none;
+    }
+    button {
+      padding: 10px 20px;
+      background-color: #388e3c;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 16px;
+      transition: background 0.3s;
+    }
+    button:hover {
+      background-color: #2e7d32;
+    }
+    .loading {
+      color: #2e7d32;
+      font-weight: 500;
+      animation: blink 1s infinite;
+    }
+    @keyframes blink {
+      0%, 100% { opacity: 0.3; }
+      50% { opacity: 1; }
+    }
+    .section-title {
+      font-weight: bold;
+      color: #2e7d32;
+      margin-bottom: 6px;
+      font-size: 18px;
+    }
+    .subtitle {
+      font-weight: bold;
+      color: #1b5e20;
+      margin-top: 8px;
+      margin-bottom: 4px;
+    }
+    ul {
+      padding-left: 20px;
+      margin-top: 2px;
+    }
+    li {
+      margin-bottom: 6px;
+    }
+    .highlight {
+      font-weight: bold;
+      color: #2e7d32;
+    }
+  </style>
+</head>
+<body>
+  <div id="chat-container">
+    <h1>🌾 Farmer AI Assistant</h1>
+    <div id="messages">
+      <div class="ai loading" id="welcome-msg">
+        Welcome! Ask your question in English or Hindi. Eg. "Best fertilizer for rice".
+      </div>
+    </div>
+    <div id="input-area">
+      <textarea id="query" placeholder="Type your question..."></textarea>
+      <button onclick="askAI()">Ask</button>
+    </div>
+  </div>
+
+  <script>
+    const messages = document.getElementById("messages");
+    const inputArea = document.getElementById("input-area");
+
+    async function askAI() {
+      const queryEl = document.getElementById("query");
+      const query = queryEl.value.trim();
+      if (!query) return;
+
+      addMessage(query, "user");
+      queryEl.value = "";
+
+      const loadingMsg = addMessage("Thinking...", "ai", true);
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query })
+        });
+        const data = await res.json();
+        removeMessage(loadingMsg);
+
+        if (data.answer) {
+          const formatted = formatResponse(data.answer);
+          addMessage(formatted, "ai", true);
+        } else {
+          addMessage("No response received.", "ai");
+        }
+
+        inputArea.style.display = "flex";
+        queryEl.focus();
+        messages.scrollTop = messages.scrollHeight;
+      } catch (err) {
+        removeMessage(loadingMsg);
+        addMessage("Error connecting to server.", "ai");
+      }
+    }
+
+    function addMessage(text, sender, isHTML=false) {
+      const msg = document.createElement("div");
+      msg.className = `message ${sender}`;
+      if (isHTML) msg.innerHTML = text;
+      else msg.innerText = text;
+      messages.appendChild(msg);
+      messages.scrollTop = messages.scrollHeight;
+      return msg;
+    }
+
+    function removeMessage(el) {
+      if (el) el.remove();
+    }
+
+    function formatResponse(text) {
+      // Split English and Hindi sections
+      let sections = text.split("**Hindi Translation:**");
+      let english = sections[0].trim();
+      let hindi = sections[1] ? sections[1].trim() : "";
+
+      function formatSection(content) {
+        content = content.replace(/\*{1,2}/g, ""); // remove *
+        let lines = content.split("\n").filter(l => l.trim() !== "");
+        let html = "";
+        let listStarted = false;
+
+        lines.forEach(line => {
+          // Check if line is a subtitle (key point)
+          if (line.match(/^[-•]/) || line.match(/^\d+\./)) {
+            if (!listStarted) { html += "<ul>"; listStarted = true; }
+            html += `<li>${highlightKeywords(line.replace(/^[-•]\s*/, ""))}</li>`;
+          } else {
+            if (listStarted) { html += "</ul>"; listStarted = false; }
+            if (line.length < 50) html += `<div class="subtitle">${highlightKeywords(line)}</div>`;
+            else html += `<p>${highlightKeywords(line)}</p>`;
+          }
+        });
+
+        if (listStarted) html += "</ul>";
+        return html;
+      }
+
+      function highlightKeywords(line) {
+        const keywords = ["soil", "irrigation", "crop", "fertilizer", "region", "weather", "yield", "सिंचाई", "मिट्टी", "फसल", "उपज"];
+        keywords.forEach(word => {
+          const regex = new RegExp(`\\b(${word})\\b`, "gi");
+          line = line.replace(regex, `<span class="highlight">$1</span>`);
+        });
+        return line;
+      }
+
+      let resultHTML = "";
+      if (english) resultHTML += `<div class="section-title">Response</div>${formatSection(english)}`;
+      if (hindi) resultHTML += `<div class="section-title"></div>${formatSection(hindi)}`;
+      return resultHTML;
+    }
+  </script>
+</body>
+</html>
